@@ -1,5 +1,7 @@
 from io import BytesIO
 
+import pytest
+
 
 def upload(client, content=b"region,sales,date,cost\nNorth,10,2024-01-01,2\nSouth,20,2024-02-01,4\nNorth,30,2024-02-02,8\n"):
     return client.post("/api/v1/datasets", files={"file": ("sales.csv", BytesIO(content), "text/csv")}).json()["id"]
@@ -44,3 +46,36 @@ def test_no_data(client):
         f"/api/v1/datasets/{dataset_id}/charts", json={"type": "BAR", "title": "x", "category": "region", "metric": "sales"}
     )
     assert response.status_code == 422 and response.json()["code"] == "CHART_NO_DATA"
+
+
+@pytest.mark.parametrize("chart_type", ["LINE", "AREA"])
+def test_weekly_chart_matches_analysis_monday_start(client, chart_type):
+    dataset_id = upload(
+        client,
+        b"date,sales\n2024-01-01,10\n2024-01-02,20\n2024-01-07,30\n2024-01-08,40\n",
+    )
+    path = f"/api/v1/datasets/{dataset_id}"
+    analysis = client.post(
+        f"{path}/analyses",
+        json={
+            "operations": [
+                {
+                    "type": "time_series_aggregate",
+                    "datetime_column": "date",
+                    "metric": {"column": "sales", "aggregation": "sum"},
+                    "frequency": "week",
+                }
+            ],
+        },
+    )
+    assert analysis.status_code == 200, analysis.text
+    expected = [["2024-01-01T00:00:00", 60], ["2024-01-08T00:00:00", 40]]
+    assert analysis.json()["result"]["rows"] == expected
+
+    chart = client.post(
+        f"{path}/charts",
+        json={"type": chart_type, "title": "Weekly sales", "x": "date", "y": "sales", "frequency": "week"},
+    )
+    assert chart.status_code == 201, chart.text
+    option = chart.json()["echarts_option"]
+    assert list(map(list, zip(option["xAxis"]["data"], option["series"][0]["data"], strict=True))) == expected

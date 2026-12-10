@@ -85,7 +85,8 @@ def prepare_chart(frame: pd.DataFrame, spec: ChartSpec, settings: Settings) -> P
             dates = pd.to_datetime(work[spec.x], errors="coerce")
             if dates.notna().sum() == 0:
                 raise InvalidColumnTypeError(f"Column '{spec.x}' must be datetime for frequency bucketing.")
-            freq = {"day": "D", "week": "W-MON", "month": "M", "quarter": "Q", "year": "Y"}[spec.frequency]
+            # Period aliases specify the week end; Sunday end gives a Monday start, as in Analysis Lab.
+            freq = {"day": "D", "week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}[spec.frequency]
             work[spec.x] = dates.dt.to_period(freq).dt.start_time
         keys = [spec.x] + ([spec.series] if spec.series else [])
         grouped = work.dropna(subset=[spec.x]).groupby(keys, dropna=False)[spec.y].agg(spec.aggregation).reset_index(name="value")
